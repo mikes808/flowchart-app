@@ -48,13 +48,15 @@
   </div>
   <h1>Your flowcharts</h1>
   <div class="newrow">
-    <button class="btn primary" id="newBlank" type="button">+ New flowchart</button>
-    <button class="btn" id="newExample" type="button">+ New from example</button>
+    <button class="btn primary" id="newChart" type="button">+ New flowchart</button>
     <span class="msg" id="listMsg" role="status"></span>
   </div>
   <div class="charts" id="myCharts"></div>
   <h2 id="sharedHead" hidden>Shared with me</h2>
   <div class="charts" id="sharedCharts"></div>
+  <h2>Templates</h2>
+  <p class="note">Open a flowchart and use <b>Save as template</b> to make one. Templates marked "Everyone" can be used by every project manager who signs in here.</p>
+  <div class="charts" id="tplCharts"></div>
 </div>
 
 <div id="view-editor" hidden>
@@ -64,6 +66,7 @@
     <span class="pill" id="rolePill" hidden></span>
     <span class="status" id="saveStatus" role="status"></span>
     <span class="spacer"></span>
+    <button class="btn" id="saveTplBtn" type="button" hidden>Save as template</button>
     <button class="btn" id="historyBtn" type="button" hidden>History</button>
     <button class="btn" id="shareBtn" type="button" hidden>Share</button>
   </div>
@@ -133,6 +136,36 @@
     <div class="btns">
       <button class="btn" id="moveNo" type="button">Cancel</button>
       <button class="btn primary" id="moveYes" type="button">Move</button>
+    </div>
+  </div>
+</div>
+
+<div class="dialog-back" id="newDlg" role="dialog" aria-modal="true" aria-labelledby="newTitle">
+  <div class="dialog wide">
+    <h3 id="newTitle">New flowchart</h3>
+    <div class="form2">
+      <label for="newName">Name</label><input id="newName" type="text" autocomplete="off" placeholder="Untitled flowchart">
+      <label for="newStart">Start date</label><input id="newStart" type="date">
+    </div>
+    <p class="sect">Start from</p>
+    <div class="picklist" id="newPick" role="radiogroup" aria-label="Start from"></div>
+    <p class="msg" id="newMsg" role="status"></p>
+    <div class="btns">
+      <button class="btn" id="newCancel" type="button">Cancel</button>
+      <button class="btn primary" id="newCreate" type="button">Create flowchart</button>
+    </div>
+  </div>
+</div>
+<div class="dialog-back" id="saveTplDlg" role="dialog" aria-modal="true" aria-labelledby="saveTplTitle">
+  <div class="dialog wide">
+    <h3 id="saveTplTitle">Save as template</h3>
+    <p class="note">The template keeps this flowchart's steps, chains, durations and notes. Its start date and any dates set by hand are left out, so each new flowchart made from it gets its own.</p>
+    <div class="form2"><label for="tplName">Name</label><input id="tplName" type="text" autocomplete="off" maxlength="120"></div>
+    <label class="chk"><input type="checkbox" id="tplShared"> Let everyone who signs in to this app use it</label>
+    <p class="msg" id="saveTplMsg" role="status"></p>
+    <div class="btns">
+      <button class="btn" id="saveTplCancel" type="button">Cancel</button>
+      <button class="btn primary" id="saveTplGo" type="button">Save template</button>
     </div>
   </div>
 </div>

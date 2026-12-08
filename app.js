@@ -46,7 +46,7 @@
   function closeConfirm(v) { $("confirmDlg").classList.remove("open"); if (confirmResolve) { confirmResolve(v); confirmResolve = null; } }
   $("confirmYes").addEventListener("click", () => closeConfirm(true));
   $("confirmNo").addEventListener("click", () => closeConfirm(false));
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeConfirm(false); $("shareDlg").classList.remove("open"); $("histDlg").classList.remove("open"); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeConfirm(false); $("shareDlg").classList.remove("open"); $("histDlg").classList.remove("open"); $("newDlg").classList.remove("open"); $("saveTplDlg").classList.remove("open"); } });
 
   // ---------- Sign in / sign up / reset ----------
   let authMode = "signin"; // signin | signup | forgot | newpass
@@ -159,6 +159,7 @@
       ]);
     }) : [h("div", { class: "empty" }, "You don't have any flowcharts yet. Start one with the buttons above.")]));
     $("sharedHead").hidden = !theirRows.length;
+    renderTemplates();
     shared.replaceChildren(...theirRows.map(c => {
       const sh = shares.find(s => s.chart_id === c.id && s.email === user.email);
       const canEdit = sh && sh.role === "editor";
@@ -184,8 +185,119 @@
     listMsg("");
     go("#/c/" + row.id);
   }
-  $("newBlank").addEventListener("click", () => createChart(FlowEditor.blank()));
-  $("newExample").addEventListener("click", () => createChart(FlowEditor.example()));
+  // ---------- Templates ----------
+  let tplCache = [];
+  const shortDate = iso => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const tplMissing = e => /does not exist|schema cache|PGRST205|42P01/i.test((e.code || "") + " " + (e.message || ""));
+  async function loadTemplates() {
+    const { data, error } = await sb.from("chart_templates").select("id,name,owner,owner_email,shared,updated_at,data").order("name");
+    if (error) return { error };
+    tplCache = data || [];
+    return { data: tplCache };
+  }
+  async function renderTemplates() {
+    const box = $("tplCharts");
+    const r = await loadTemplates();
+    if (r.error) {
+      box.replaceChildren(h("div", { class: "empty" }, tplMissing(r.error)
+        ? "Templates aren't set up in the database yet. Run the latest supabase/schema.sql in your Supabase project's SQL Editor, then reload."
+        : "Couldn't load templates (" + r.error.message + ")."));
+      return;
+    }
+    if (!tplCache.length) { box.replaceChildren(h("div", { class: "empty" }, "No templates yet.")); return; }
+    box.replaceChildren(...tplCache.map(t => {
+      const mine = t.owner === user.id;
+      const steps = FlowEditor.countSteps((t.data || {}).items);
+      const acts = [h("button", { class: "btn small", type: "button", onclick: () => openNew(t.id) }, "Use")];
+      if (mine) {
+        const sel = h("select", { "aria-label": "Who can use " + t.name },
+          h("option", { value: "me", selected: !t.shared }, "Only me"),
+          h("option", { value: "all", selected: t.shared }, "Everyone"));
+        sel.addEventListener("change", async () => {
+          const { error } = await sb.from("chart_templates").update({ shared: sel.value === "all" }).eq("id", t.id);
+          listMsg(error ? "Couldn't change who can use it: " + error.message : sel.value === "all" ? `Everyone can now use "${t.name}".` : `Only you can use "${t.name}" now.`, !!error);
+          renderTemplates();
+        });
+        acts.push(sel, h("button", { class: "btn small danger", type: "button", onclick: () => removeTemplate(t) }, "Delete"));
+      }
+      return h("div", { class: "chartrow" },
+        h("div", { class: "info" },
+          h("span", { class: "t plain" }, t.name),
+          h("span", { class: "meta" }, steps + " steps · " + (mine ? (t.shared ? "Yours, shared with everyone" : "Yours, only you") : "From " + (t.owner_email || "someone")) + " · updated " + shortDate(t.updated_at))),
+        h("div", { class: "acts" }, acts));
+    }));
+  }
+  async function removeTemplate(t) {
+    if (!await confirmBox(`Delete the template "${t.name}"?` + (t.shared ? " Nobody else will be able to use it." : "") + " Flowcharts already made from it stay as they are.", "Delete")) return;
+    const { error } = await sb.from("chart_templates").delete().eq("id", t.id);
+    listMsg(error ? "Couldn't delete: " + error.message : "Template deleted.", !!error);
+    renderTemplates();
+  }
+
+  // New flowchart dialog
+  function newMsg(t, err) { const m = $("newMsg"); m.textContent = t || ""; m.className = "msg " + (err ? "err" : "ok"); }
+  function todayISO() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+  function pickRow(val, name, meta, checked) {
+    return h("label", { class: "pick" },
+      h("input", { type: "radio", name: "startFrom", value: val, checked: !!checked }),
+      h("span", null, h("span", { class: "pn" }, name), h("span", { class: "pm" }, meta)));
+  }
+  async function openNew(selectId) {
+    newMsg(""); $("newName").value = ""; $("newStart").value = todayISO();
+    $("newDlg").classList.add("open"); $("newName").focus();
+    const pick = $("newPick");
+    const render = () => {
+      const mine = tplCache.filter(t => t.owner === user.id), theirs = tplCache.filter(t => t.owner !== user.id);
+      const kids = [pickRow("blank", "Blank flowchart", "Start, one step and Finish, ready to fill in", !selectId)];
+      if (mine.length) kids.push(h("p", { class: "pickhead" }, "Your templates"), ...mine.map(t => pickRow("tpl:" + t.id, t.name, FlowEditor.countSteps((t.data || {}).items) + " steps" + (t.shared ? " · shared with everyone" : ""), t.id === selectId)));
+      if (theirs.length) kids.push(h("p", { class: "pickhead" }, "Shared by other project managers"), ...theirs.map(t => pickRow("tpl:" + t.id, t.name, FlowEditor.countSteps((t.data || {}).items) + " steps · from " + (t.owner_email || "someone"), t.id === selectId)));
+      kids.push(pickRow("example", "Example: New Customer Onboarding", "A sample onboarding flow with a Yes/No split", false));
+      pick.replaceChildren(...kids);
+    };
+    render();
+    if (!selectId) { const r = await loadTemplates(); if (!r.error) render(); }
+  }
+  $("newChart").addEventListener("click", () => openNew());
+  $("newCancel").addEventListener("click", () => $("newDlg").classList.remove("open"));
+  $("newCreate").addEventListener("click", async () => {
+    const v = ($("newPick").querySelector("input:checked") || {}).value || "blank";
+    let base, fallbackName = "";
+    if (v === "example") base = FlowEditor.example();
+    else if (v.indexOf("tpl:") === 0) {
+      const t = tplCache.find(x => x.id === v.slice(4));
+      if (!t) return newMsg("That template isn't available any more.", true);
+      base = t.data; fallbackName = t.name;
+    } else base = FlowEditor.blank();
+    const data = FlowEditor.fromTemplate(base, $("newName").value || fallbackName, $("newStart").value);
+    $("newCreate").disabled = true;
+    const { data: row, error } = await sb.from("charts").insert({ title: data.title, data }).select("id").single();
+    $("newCreate").disabled = false;
+    if (error) return newMsg("Couldn't create the flowchart: " + error.message, true);
+    $("newDlg").classList.remove("open");
+    go("#/c/" + row.id);
+  });
+
+  // Save as template (from the editor)
+  function saveTplMsg(t, err) { const m = $("saveTplMsg"); m.textContent = t || ""; m.className = "msg " + (err ? "err" : "ok"); }
+  $("saveTplBtn").addEventListener("click", () => {
+    saveTplMsg(""); $("tplName").value = (FlowEditor.getData().title || "").trim() || "Untitled template"; $("tplShared").checked = false;
+    $("saveTplDlg").classList.add("open"); $("tplName").focus();
+  });
+  $("saveTplCancel").addEventListener("click", () => $("saveTplDlg").classList.remove("open"));
+  $("saveTplGo").addEventListener("click", async () => {
+    const name = $("tplName").value.trim().slice(0, 120) || "Untitled template", shared = $("tplShared").checked, data = FlowEditor.toTemplate();
+    $("saveTplGo").disabled = true;
+    // Saving under a name you already use updates that template.
+    const ex = await sb.from("chart_templates").select("id").eq("owner", user.id).eq("name", name).maybeSingle();
+    let res;
+    if (ex.error && tplMissing(ex.error)) res = ex;
+    else if (ex.data) res = await sb.from("chart_templates").update({ data, shared }).eq("id", ex.data.id);
+    else res = await sb.from("chart_templates").insert({ name, data, shared });
+    $("saveTplGo").disabled = false;
+    if (res.error) return saveTplMsg(tplMissing(res.error) ? "Templates aren't set up in the database yet. Run the latest supabase/schema.sql in Supabase." : "Couldn't save the template: " + res.error.message, true);
+    $("saveTplDlg").classList.remove("open");
+    FlowEditor.toast((ex.data ? `Updated the template "${name}"` : `Saved the template "${name}"`) + (shared ? " for everyone." : "."));
+  });
 
   async function duplicate(c) {
     listMsg("Copying…");
@@ -235,6 +347,7 @@
     document.title = (row.title || "Untitled flowchart") + " · Flowcharts";
     $("shareBtn").hidden = role !== "owner";
     $("historyBtn").hidden = role === "viewer";
+    $("saveTplBtn").hidden = role === "viewer";
     const pill = $("rolePill");
     pill.hidden = role === "owner";
     pill.textContent = role === "editor" ? "Shared by " + row.owner_email + " · can edit" : "View only · shared by " + row.owner_email;
@@ -299,7 +412,7 @@
     while (saving) await sleep(50);
     if (dirty && !conflict) await saveNow();
     current = null; dirty = false; conflict = false;
-    $("shareDlg").classList.remove("open"); $("histDlg").classList.remove("open");
+    $("shareDlg").classList.remove("open"); $("histDlg").classList.remove("open"); $("saveTplDlg").classList.remove("open");
   }
   $("backBtn").addEventListener("click", () => go(""));
   window.addEventListener("beforeunload", e => { if (current && (dirty || saving)) { e.preventDefault(); e.returnValue = ""; } });

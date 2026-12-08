@@ -197,6 +197,58 @@ drop policy if exists "owners delete versions" on public.chart_versions;
 create policy "owners delete versions" on public.chart_versions
   for delete to authenticated using (public.is_chart_owner(chart_id));
 
-grant select, insert, update, delete on public.charts, public.chart_shares to authenticated;
+-- ---------- Templates ----------
+-- A template is a reusable starting point. Its owner can let everyone who signs in use it.
+create table if not exists public.chart_templates (
+  id          uuid primary key default gen_random_uuid(),
+  owner       uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  owner_email text not null default '',
+  name        text not null check (char_length(name) between 1 and 120),
+  data        jsonb not null default '{}'::jsonb,
+  shared      boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists chart_templates_owner_idx on public.chart_templates (owner);
+create index if not exists chart_templates_shared_idx on public.chart_templates (shared) where shared;
+
+create or replace function public.templates_before_write() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    new.owner := auth.uid();
+    new.owner_email := public.my_email();
+    new.created_at := now();
+  else
+    new.owner := old.owner;
+    new.owner_email := old.owner_email;
+    new.created_at := old.created_at;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists templates_before_write on public.chart_templates;
+create trigger templates_before_write before insert or update on public.chart_templates
+  for each row execute function public.templates_before_write();
+
+alter table public.chart_templates enable row level security;
+
+drop policy if exists "see own and shared templates" on public.chart_templates;
+create policy "see own and shared templates" on public.chart_templates
+  for select to authenticated using (owner = auth.uid() or shared);
+
+drop policy if exists "create own templates" on public.chart_templates;
+create policy "create own templates" on public.chart_templates
+  for insert to authenticated with check (auth.uid() is not null);
+
+drop policy if exists "owners change templates" on public.chart_templates;
+create policy "owners change templates" on public.chart_templates
+  for update to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
+
+drop policy if exists "owners delete templates" on public.chart_templates;
+create policy "owners delete templates" on public.chart_templates
+  for delete to authenticated using (owner = auth.uid());
+
+grant select, insert, update, delete on public.charts, public.chart_shares, public.chart_templates to authenticated;
 grant select, insert, delete on public.chart_versions to authenticated;
-revoke all on public.charts, public.chart_shares, public.chart_versions from anon;
+revoke all on public.charts, public.chart_shares, public.chart_versions, public.chart_templates from anon;

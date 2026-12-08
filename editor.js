@@ -840,6 +840,31 @@
     } finally { btn.disabled = false; btn.textContent = "Export fillable PDF"; }
   });
 
+  // ---------- Templates ----------
+  // Data from templates other people made is checked field by field before use.
+  function cleanItems(items, depth) {
+    if (!Array.isArray(items) || depth > 12) return [];
+    let next = 1;
+    const out = [];
+    for (const it of items.slice(0, 500)) {
+      if (!it || typeof it !== "object") continue;
+      const id = Number.isFinite(+it.id) && +it.id > 0 ? Math.floor(+it.id) : 900000 + next++;
+      if (it.kind === "split") {
+        const branches = (Array.isArray(it.branches) ? it.branches : []).slice(0, 26).map(b => cleanItems(b, depth + 1));
+        if (branches.length < 2) { out.push(...branches.flat()); continue; }
+        const labels = branches.map((_, k) => String((Array.isArray(it.labels) && it.labels[k]) || "Path " + letter(k)).slice(0, 60));
+        out.push({ kind: "split", id, labels, branches, merge: !!it.merge });
+      } else {
+        const st = { kind: "step", id, type: TYPES[it.type] ? it.type : "step", name: String(it.name || "").slice(0, 200), desc: String(it.desc || "").slice(0, 2000),
+          dur: it.dur === "" || it.dur == null ? "" : (Number.isFinite(+it.dur) ? String(+it.dur) : ""), unit: UNITS[it.unit] ? it.unit : "min" };
+        if (st.type === "decision") { st.yes = String(it.yes || "Yes").slice(0, 40); st.no = String(it.no || "No").slice(0, 40); st.noTarget = Number.isFinite(+it.noTarget) && it.noTarget != null ? +it.noTarget : null; }
+        out.push(st);
+      }
+    }
+    return out;
+  }
+  function countSteps(items) { let n = 0; walk(items || [], it => { if (!isSplit(it)) n++; }); return n; }
+
   // ---------- Public API used by app.js ----------
   window.FlowEditor = {
     load(data, opts) {
@@ -863,6 +888,24 @@
       return withDefaults({ title: "Untitled flowchart", items: [
         mk("start", "Start", "", 0, "min"), mk("step", "First step", "", 1, "wk"), mk("end", "Finish", "", 0, "min")] });
     },
+    // The open flowchart as a template: no start date and no dates set by hand.
+    toTemplate() {
+      const t = JSON.parse(JSON.stringify(state));
+      walk(t.items, it => { delete it.pin; });
+      return { title: t.title, items: cleanItems(t.items, 0), startTime: t.startTime, skipWeekends: t.skipWeekends };
+    },
+    // A new flowchart from a template (or from blank() / example()).
+    fromTemplate(tpl, name, startDate) {
+      const base = tpl || {};
+      return withDefaults({
+        title: (name || "").trim() || base.title || "Untitled flowchart",
+        items: cleanItems(JSON.parse(JSON.stringify(base.items || [])), 0),
+        startDate: startDate || "",
+        startTime: /^\d{2}:\d{2}$/.test(base.startTime || "") ? base.startTime : "09:00",
+        skipWeekends: base.skipWeekends === undefined ? true : !!base.skipWeekends
+      });
+    },
+    countSteps(items) { return countSteps(items); },
     toast,
     // test hooks
     _internals: { buildPdf, branchFrom, applyRejoin, removeChain, locate, get state() { return state; } }

@@ -60,3 +60,9 @@ If two people edit the same chart at once, the second save is stopped and that p
 Each flowchart keeps earlier versions. The database saves the previous version automatically, at most once every 10 minutes while a chart is being edited, and keeps the newest 60 per chart. Owners and people who can edit open **History** on a chart to save a version by hand or restore one. Restoring keeps the current chart as a version first.
 
 If you set up the database before this feature existed, run `supabase/schema.sql` again in the SQL Editor. It adds the history table and keeps your charts.
+
+## Templates
+
+Any project manager can open a flowchart and click **Save as template**. A template keeps the steps, chains, durations and notes, but not the start date or dates set by hand. Its owner chooses **Only me** or **Everyone**; templates set to Everyone appear for every signed-in user under **+ New flowchart**, ready to copy. Only the owner can change or delete a template.
+
+If you set up the database before templates existed, run `supabase/schema.sql` again. It adds the templates table and keeps everything else.

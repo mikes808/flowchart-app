@@ -256,3 +256,21 @@ body.readonly .hint { display: none; }
 .histnote { font-size: 12px; color: var(--muted); margin: 0; }
 .histmsg { font-size: 13px; margin: 0; min-height: 1.2em; color: var(--start); }
 .histmsg.err { color: var(--end); }
+
+/* ---------- New flowchart and templates ---------- */
+.dialog .form2 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 14px; }
+.dialog .form2 input { font-size: 14px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 100%; min-width: 0; }
+.dialog .form2 input:focus { outline: none; border-color: var(--accent); }
+.dialog .sect { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.picklist { display: flex; flex-direction: column; gap: 6px; max-height: 42vh; overflow: auto; }
+.pick { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.pick:hover { border-color: var(--accent); }
+.pick:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.pick > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pick .pn { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.pick .pm { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.pickhead { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 6px 0 0; }
+.chartrow .t.plain { cursor: default; font-size: 16px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.chartrow .t.plain:hover { color: var(--ink); }
+.chartrow select { font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+body.readonly #saveTplBtn { display: none !important; }
