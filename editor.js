@@ -248,7 +248,7 @@
         <div class="typeline"><button class="grip" type="button" tabindex="-1" title="Drag to move this step" aria-label="Drag step ${n} to move it">&#10303;</button><span class="stepno">${String(n).padStart(2, "0")}</span>
           <select class="typeSel" data-f="type" aria-label="Shape type for step ${n}">${opts}</select>
           <span class="starts">${esc(startsText(s.id, showPin))}</span>${dateCtl}</div>
-        <input class="field name" data-f="name" id="n${s.id}" aria-label="Step ${n} name" value="${esc(s.name)}" placeholder="Step name">
+        <textarea class="field name" data-f="name" id="n${s.id}" rows="1" aria-label="Step ${n} name" placeholder="Step name">${esc(s.name)}</textarea>
         <textarea class="field desc" data-f="desc" id="d${s.id}" rows="1" aria-label="Step ${n} notes" placeholder="Add notes (optional)">${esc(s.desc)}</textarea>
       </div>
       <div class="side">
@@ -308,6 +308,11 @@
     </div>`;
   }
   function autosize(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
+  // Step names wrap onto more lines in narrow cards; Enter doesn't add a line break.
+  flow.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("textarea.name")) { e.preventDefault(); e.target.blur(); } });
+  flow.addEventListener("input", e => { if (e.target.matches("textarea.name") && /\n/.test(e.target.value)) { e.target.value = e.target.value.replace(/\s*\n+\s*/g, " "); } }, true);
+  let resizeT = null;
+  window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => flow.querySelectorAll("textarea").forEach(autosize), 120); });
   function focusField(id, f) { const el = flow.querySelector(`.node[data-id="${id}"] [data-f="${f}"]`); if (el) el.focus(); }
   const newStep = () => mk("step", "", "", 1, "wk");
 
