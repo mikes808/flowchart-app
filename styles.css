@@ -76,6 +76,8 @@ body.readonly #undoBtn, body.readonly #redoBtn { display: none !important; }
 .flow { overflow-x: auto; padding-bottom: 8px; }
 .seq { display: flex; flex-direction: column; min-width: min-content; }
 .item { container-type: inline-size; }
+/* Steps in the main flow (one per row) stay a readable width, centred on the line. */
+.seq.top > .item { width: min(100%, 600px); align-self: center; }
 
 .node { --c: var(--accent); position: relative; background: var(--surface); border: 1.5px solid var(--c); border-left-width: 6px; border-radius: 8px; padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; min-width: 176px; }
 .node[data-type="start"], .node[data-type="end"] { border-radius: 26px; border-left-width: 1.5px; padding-left: 22px; padding-right: 18px; }
