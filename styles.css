@@ -300,3 +300,7 @@ body.readonly .grip { display: none; }
 .node.justmoved { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow .3s; }
 .dropmark { position: fixed; height: 4px; border-radius: 2px; background: var(--accent); z-index: 20; pointer-events: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 .dragghost { position: fixed; left: 0; top: 0; z-index: 21; pointer-events: none; background: var(--surface); color: var(--ink); border: 1.5px solid var(--accent); border-radius: 8px; padding: 6px 12px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 22px rgba(16, 24, 40, .22); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Gantt export ---------- */
+.ganttopts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog h3 { margin: 0; font-size: 17px; }

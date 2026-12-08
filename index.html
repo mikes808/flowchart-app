@@ -90,6 +90,7 @@
   <div class="toolbar">
     <button class="btn" id="addEnd" type="button">+ Add step</button>
     <button class="btn primary" id="exportPdf" type="button">Export fillable PDF</button>
+    <button class="btn" id="ganttBtn" type="button">Export Gantt chart</button>
     <label class="chk"><input type="checkbox" id="blankSlots" checked> Add 3 blank steps to the PDF</label>
         <button class="btn" id="undoBtn" type="button" title="Undo (Ctrl+Z or Cmd+Z)" disabled>&#8617; Undo</button>
     <button class="btn" id="redoBtn" type="button" title="Redo (Ctrl+Shift+Z or Cmd+Shift+Z)" disabled>&#8618; Redo</button>
@@ -167,6 +168,20 @@
       <button class="btn" id="saveTplCancel" type="button">Cancel</button>
       <button class="btn primary" id="saveTplGo" type="button">Save template</button>
     </div>
+  </div>
+</div>
+
+<div class="dialog-back" id="ganttDlg" role="dialog" aria-modal="true" aria-labelledby="ganttTitle">
+  <div class="dialog">
+    <h3 id="ganttTitle">Export Gantt chart</h3>
+    <p class="histnote">One bar per step, in the order of the flow, using this flowchart's start date, durations and working calendar. Steps in parallel chains overlap, as they would in real life.</p>
+    <div class="ganttopts">
+      <button class="btn primary" id="ganttPdf" type="button">Download PDF</button>
+      <button class="btn" id="ganttCsv" type="button">Download spreadsheet (CSV)</button>
+    </div>
+    <p class="histnote">The spreadsheet opens in Excel, Google Sheets or Microsoft Project, with each step's start, finish and duration.</p>
+    <p class="histmsg" id="ganttMsg" role="status"></p>
+    <div class="btns"><button class="btn" id="ganttClose" type="button">Done</button></div>
   </div>
 </div>
 

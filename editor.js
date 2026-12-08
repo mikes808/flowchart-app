@@ -925,6 +925,180 @@
     return doc.save();
   }
 
+  // ---------- Gantt chart export ----------
+  // One row per step, in flow order, with the dates this flowchart calculates.
+  function ganttRows() {
+    const sch = computeSchedule(state.items);
+    if (!sch) return null;
+    const cal = calendar(), rows = [];
+    const visit = (items, path) => items.forEach(it => {
+      if (isSplit(it)) { it.branches.forEach((b, bi) => visit(b, path.concat(it.labels[bi] || "Path " + letter(bi)))); return; }
+      const start = sch.at[it.id]; if (!start) return;
+      const mins = minutes(it);
+      rows.push({ item: it, start, end: mins ? cal.add(start, mins) : start, mins, chain: path.join(" > ") });
+    });
+    visit(state.items, []);
+    rows.forEach((r, k) => { r.n = k + 1; });
+    return { rows, sch };
+  }
+  const durText = it => it.dur === "" || it.dur == null || !(parseFloat(it.dur) > 0) ? "0" : `${+it.dur} ${UNIT_LABEL[it.unit] || it.unit}`;
+  const isoMin = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+  function buildGanttCsv() {
+    const g = ganttRows(); if (!g) return null;
+    const q = v => { const s = String(v == null ? "" : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const head = ["#", "Step", "Type", "Chain", "Start", "Finish", "Duration", "Working hours", "Start date set by hand", "Notes"];
+    const lines = [head.join(",")].concat(g.rows.map(r => [r.n, r.item.name || "Untitled", TYPES[r.item.type] || "Step", r.chain, isoMin(r.start), isoMin(r.end),
+      durText(r.item), Math.round(r.mins / 6) / 10, r.item.pin ? "Yes" : "", r.item.desc || ""].map(q).join(",")));
+    return "﻿" + lines.join("\r\n") + "\r\n";
+  }
+
+  async function buildGanttPdf() {
+    const g = ganttRows(); if (!g) return null;
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
+    const doc = await PDFDocument.create();
+    doc.setTitle((pdfSafe(state.title) || "Flowchart") + " - Gantt chart");
+    const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const hex = h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+    const C = { ink: hex("#18212b"), muted: hex("#5d6b7a"), line: hex("#d3dbe3"), faint: hex("#eef2f6"), weekend: hex("#f1f4f7"), stripe: hex("#f8fafc"),
+      step: hex("#1f6feb"), start: hex("#1a7f5a"), decision: hex("#b7791f"), wait: hex("#7c5cc4"), end: hex("#b42318"), today: hex("#d64545") };
+    const W = 792, H = 612, M = 30, ROW = 17, TOP = 124;
+    const colX = { n: M, name: M + 22, start: M + 222, end: M + 290, dur: M + 358 }, X0 = M + 410, X1 = W - M, TW = X1 - X0;
+
+    // Time scale: calendar days, with each working day's hours spread across its day.
+    const [sh, sm] = (state.startTime || "09:00").split(":").map(Number);
+    const dayNo = d => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+    const first = g.rows.reduce((a, r) => r.start < a ? r.start : a, g.rows[0].start);
+    const last = g.rows.reduce((a, r) => r.end > a ? r.end : a, g.rows[0].end);
+    const d0 = dayNo(first), days = Math.max(1, dayNo(last) - d0 + 1);
+    const pxDay = TW / days;
+    const xOf = d => {
+      const ds = new Date(d.getFullYear(), d.getMonth(), d.getDate(), sh || 0, sm || 0);
+      const frac = Math.min(1, Math.max(0, (d - ds) / (DAY * 60000)));
+      return X0 + (dayNo(d) - d0 + frac) * pxDay;
+    };
+    const dayDate = k => { const t = new Date(first.getFullYear(), first.getMonth(), first.getDate() + k); return t; };
+    const scale = pxDay >= 11 ? "day" : pxDay * 7 >= 15 ? "week" : "month";
+
+    const total = g.rows.length, perPage = Math.floor((H - TOP - 34) / ROW), pages = Math.max(1, Math.ceil(total / perPage));
+    const fit = (str, f, size, w) => { let s = pdfSafe(str); if (f.widthOfTextAtSize(s, size) <= w) return s; while (s && f.widthOfTextAtSize(s + "...", size) > w) s = s.slice(0, -1); return s + "..."; };
+    const sch = g.sch, mon = d => d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+
+    for (let p = 0; p < pages; p++) {
+      const page = doc.addPage([W, H]);
+      const Y = y => H - y;
+      const text = (s, x, y, size, f, color) => page.drawText(pdfSafe(s), { x, y: Y(y), size, font: f || font, color: color || C.muted });
+      page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: C.step });
+      text("GANTT CHART", M, M + 4, 7.5, bold, C.step);
+      text(fit(state.title || "Untitled flowchart", bold, 16, W - 2 * M), M, M + 22, 16, bold, C.ink);
+      const sub = `Start ${fmtDate(sch.start, true)}, ${fmtTime(sch.start)}   |   Projected completion ${fmtDate(sch.late, true)}, ${fmtTime(sch.late)}   |   8-hour workdays from ${state.startTime || "09:00"}${state.skipWeekends ? ", weekdays only" : ", weekends included"}`;
+      text(sub, M, M + 38, 8, font);
+      // Legend
+      let lx = M;
+      [["Step", C.step], ["Wait", C.wait], ["Decision", C.decision], ["Start / End (milestone)", C.start]].forEach(([l, c]) => {
+        page.drawRectangle({ x: lx, y: Y(M + 54), width: 12, height: 6, color: c });
+        text(l, lx + 16, M + 54, 7.5); lx += 16 + font.widthOfTextAtSize(l, 7.5) + 16;
+      });
+
+      // Column headings
+      const hy = TOP - 8;
+      [["#", colX.n], ["STEP", colX.name], ["START", colX.start], ["FINISH", colX.end], ["DURATION", colX.dur]].forEach(([l, x]) => text(l, x, hy, 6.5, bold));
+      // Timeline header: month row and tick row
+      page.drawLine({ start: { x: M, y: Y(TOP) }, end: { x: X1, y: Y(TOP) }, thickness: 0.8, color: C.line });
+      let curMon = -1;
+      for (let k = 0; k < days; k++) {
+        const d = dayDate(k), x = X0 + k * pxDay;
+        if (d.getMonth() !== curMon) {
+          curMon = d.getMonth();
+          if (k > 0) page.drawLine({ start: { x, y: Y(TOP - 30) }, end: { x, y: Y(TOP) }, thickness: 0.6, color: C.line });
+          if (x + 2 + bold.widthOfTextAtSize(pdfSafe(mon(d)), 7) <= X1) text(mon(d), x + 2, TOP - 22, 7, bold, C.ink);
+        }
+        if (scale === "day") {
+          if (pxDay >= 14 || d.getDate() % 2 === 1) text(String(d.getDate()), x + pxDay / 2 - font.widthOfTextAtSize(String(d.getDate()), 6.5) / 2, hy, 6.5, font);
+        } else if (scale === "week" && d.getDay() === 1) text(String(d.getDate()), x + 2, hy, 6.5, font);
+      }
+
+      // Row area background: weekends, gridlines, stripes
+      const rows = g.rows.slice(p * perPage, (p + 1) * perPage), areaH = rows.length * ROW;
+      rows.forEach((r, k) => { if (k % 2) page.drawRectangle({ x: M, y: Y(TOP + (k + 1) * ROW), width: X1 - M, height: ROW, color: C.stripe }); });
+      for (let k = 0; k < days; k++) {
+        const d = dayDate(k), x = X0 + k * pxDay;
+        if (state.skipWeekends && (d.getDay() === 0 || d.getDay() === 6) && pxDay >= 3) page.drawRectangle({ x, y: Y(TOP + areaH), width: pxDay, height: areaH, color: C.weekend });
+        const tick = scale === "day" || (scale === "week" && d.getDay() === 1) || (scale === "month" && d.getDate() === 1);
+        if (tick) page.drawLine({ start: { x, y: Y(TOP) }, end: { x, y: Y(TOP + areaH) }, thickness: 0.4, color: C.faint });
+      }
+      page.drawLine({ start: { x: X0, y: Y(TOP - 30) }, end: { x: X0, y: Y(TOP + areaH) }, thickness: 0.8, color: C.line });
+
+      rows.forEach((r, k) => {
+        const y = TOP + k * ROW, cy = y + ROW / 2, it = r.item, col = C[it.type] || C.step;
+        text(String(r.n), colX.n, cy + 2.5, 7.5);
+        const nm = fit(it.name || "Untitled", bold, 8, colX.start - colX.name - 8);
+        text(nm, colX.name, cy + (r.chain ? 0 : 2.5), 8, bold, C.ink);
+        if (r.chain) text(fit(r.chain, font, 6, colX.start - colX.name - 8), colX.name, cy + 6.5, 6, font);
+        text(fmtDate(r.start), colX.start, cy + 2.5, 7.5, font, C.ink);
+        text(fmtDate(r.end), colX.end, cy + 2.5, 7.5, font, C.ink);
+        text(durText(it), colX.dur, cy + 2.5, 7.5, font, C.ink);
+        const xs = xOf(r.start), xe = xOf(r.end);
+        if (!r.mins) {
+          const c = it.type === "end" ? C.end : it.type === "start" ? C.start : col;
+          page.drawSvgPath("M 0 -5 L 5 0 L 0 5 L -5 0 Z", { x: xs, y: Y(cy), color: c });
+        } else {
+          page.drawRectangle({ x: xs, y: Y(cy + 4.5), width: Math.max(2, xe - xs), height: 9, color: col, opacity: it.type === "wait" ? 0.55 : 1 });
+          if (it.pin) page.drawRectangle({ x: xs - 1.5, y: Y(cy + 6), width: 1.5, height: 12, color: C.ink });
+        }
+      });
+      // Today
+      const now = new Date(), tx = xOf(now);
+      if (now >= dayDate(0) && tx <= X1) page.drawLine({ start: { x: tx, y: Y(TOP - 4) }, end: { x: tx, y: Y(TOP + areaH) }, thickness: 1, color: C.today, dashArray: [3, 2] });
+      page.drawLine({ start: { x: M, y: Y(TOP + areaH) }, end: { x: X1, y: Y(TOP + areaH) }, thickness: 0.8, color: C.line });
+      text("Dashed red line: today.  A dark tick before a bar: start date set by hand.", M, H - 16, 6.5);
+      const pn = `Page ${p + 1} of ${pages}`; text(pn, W - M - font.widthOfTextAtSize(pn, 7), H - 16, 7);
+    }
+    return doc.save();
+  }
+
+  async function saveOut(filename, data, mime) {
+    const downloads = downloadsP ? await downloadsP.catch(() => null) : null;
+    if (downloads) return downloads.save({ filename, data: new Blob([data]) });
+    const url = URL.createObjectURL(new Blob([data], { type: mime }));
+    const a = document.createElement("a"); a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return { status: "saved" };
+  }
+  const ganttDlg = document.getElementById("ganttDlg");
+  const ganttMsg = (t, err) => { const m = document.getElementById("ganttMsg"); m.textContent = t || ""; m.classList.toggle("err", !!err); };
+  document.getElementById("ganttBtn").addEventListener("click", () => {
+    ganttMsg(state.startDate ? "" : "Set a start date in the first Start step so the chart has dates.", !state.startDate);
+    document.getElementById("ganttPdf").disabled = document.getElementById("ganttCsv").disabled = !state.startDate;
+    ganttDlg.classList.add("open"); document.getElementById("ganttClose").focus();
+  });
+  document.getElementById("ganttClose").addEventListener("click", () => ganttDlg.classList.remove("open"));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") ganttDlg.classList.remove("open"); });
+  async function ganttSave(kind, btn) {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = "Preparing…";
+    try {
+      const base = (pdfSafe(state.title).trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "-") || "flowchart") + "-gantt";
+      if (kind === "pdf") {
+        if (typeof PDFLib === "undefined") throw new Error("The PDF tool didn't load. Reload the page and try again.");
+        const bytes = await buildGanttPdf(); if (!bytes) throw new Error("Set a start date first.");
+        await saveOut(base + ".pdf", bytes, "application/pdf");
+      } else {
+        const csv = buildGanttCsv(); if (!csv) throw new Error("Set a start date first.");
+        await saveOut(base + ".csv", csv, "text/csv");
+      }
+      ganttMsg(kind === "pdf" ? "Gantt chart PDF saved." : "Spreadsheet saved. Open it in Excel, Google Sheets or Microsoft Project.");
+    } catch (err) {
+      const code = err && err.code;
+      if (code === "declined") ganttMsg("Download cancelled.");
+      else if (code === "rate_limited") ganttMsg("A save prompt is already open. Try again in a moment.", true);
+      else if (code && code !== "bad_request") ganttMsg("Saving files isn't available here.", true);
+      else { console.error(err); ganttMsg("Couldn't build it: " + (err && err.message || err), true); }
+    } finally { btn.disabled = false; btn.textContent = label; }
+  }
+  document.getElementById("ganttPdf").addEventListener("click", e => ganttSave("pdf", e.currentTarget));
+  document.getElementById("ganttCsv").addEventListener("click", e => ganttSave("csv", e.currentTarget));
+
   document.getElementById("exportPdf").addEventListener("click", async e => {
     const btn = e.currentTarget;
     if (typeof PDFLib === "undefined") { toast("The PDF tool didn't load. Reload the page and try again.", true); return; }
@@ -1021,6 +1195,6 @@
     countSteps(items) { return countSteps(items); },
     toast,
     // test hooks
-    _internals: { buildPdf, branchFrom, applyRejoin, removeChain, locate, get state() { return state; } }
+    _internals: { buildPdf, buildGanttPdf, buildGanttCsv, branchFrom, applyRejoin, removeChain, locate, get state() { return state; } }
   };
 })();
