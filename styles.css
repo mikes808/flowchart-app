@@ -274,3 +274,14 @@ body.readonly .hint { display: none; }
 .chartrow .t.plain:hover { color: var(--ink); }
 .chartrow select { font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 body.readonly #saveTplBtn { display: none !important; }
+
+/* ---------- Drag to move ---------- */
+.grip { border: none; background: transparent; color: var(--muted); cursor: grab; touch-action: none; font-size: 15px; line-height: 1; padding: 2px 3px; margin-left: -6px; border-radius: 4px; }
+.grip:hover { color: var(--ink); background: var(--bg); }
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
+body.dragging .connector .add { opacity: 0 !important; }
+body.readonly .grip { display: none; }
+.node.dragsrc { opacity: .35; }
+.node.justmoved { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow .3s; }
+.dropmark { position: fixed; height: 4px; border-radius: 2px; background: var(--accent); z-index: 20; pointer-events: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.dragghost { position: fixed; left: 0; top: 0; z-index: 21; pointer-events: none; background: var(--surface); color: var(--ink); border: 1.5px solid var(--accent); border-radius: 8px; padding: 6px 12px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 22px rgba(16, 24, 40, .22); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

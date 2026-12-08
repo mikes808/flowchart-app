@@ -245,7 +245,7 @@
     const dateCtl = showPin ? `<span class="pinwrap${s.pin ? " pinned" : ""}${sched.warn[s.id] ? " warn" : ""}"${sched.warn[s.id] ? ' title="Starts before the previous step finishes"' : ""}><input type="date" class="pindate" data-f="pin" id="pin${s.id}" value="${dateISO(sched.at[s.id])}" aria-label="Start date for step ${n}">${s.pin ? `<button class="icon unpin" data-a="unpin" type="button" title="Back to the automatic date" aria-label="Use the automatic start date for step ${n}">&#8634;</button>` : ""}</span>` : "";
     return `<div class="item"><section class="node" data-type="${s.type}" data-id="${s.id}" aria-label="Step ${n}">
       <div class="main">
-        <div class="typeline"><span class="stepno">${String(n).padStart(2, "0")}</span>
+        <div class="typeline"><button class="grip" type="button" tabindex="-1" title="Drag to move this step" aria-label="Drag step ${n} to move it">&#10303;</button><span class="stepno">${String(n).padStart(2, "0")}</span>
           <select class="typeSel" data-f="type" aria-label="Shape type for step ${n}">${opts}</select>
           <span class="starts">${esc(startsText(s.id, showPin))}</span>${dateCtl}</div>
         <input class="field name" data-f="name" id="n${s.id}" aria-label="Step ${n} name" value="${esc(s.name)}" placeholder="Step name">
@@ -478,6 +478,114 @@
     e.preventDefault();
     if (k === "y" || e.shiftKey) redo(); else undo();
   });
+
+  // ---------- Drag a step to a new place ----------
+  // Drag the handle on a card; drop it between any two steps, in any chain.
+  let drag = null;
+  const dropMark = document.createElement("div"); dropMark.className = "dropmark"; dropMark.hidden = true; document.body.appendChild(dropMark);
+  const ghost = document.createElement("div"); ghost.className = "dragghost"; ghost.hidden = true; document.body.appendChild(ghost);
+  function dropTargets() {
+    const t = [], src = drag.src;
+    const lastIsOpenSplit = br => br.length && isSplit(br[br.length - 1]) && !br[br.length - 1].merge;
+    flow.querySelectorAll(".connector").forEach(el => {
+      const b = el.querySelector("button[data-after]"); if (!b) return;
+      const a = locate(+b.dataset.after); if (!a) return;
+      if (a.seq === src.seq && (a.i === src.i || a.i === src.i - 1)) return; // same place
+      t.push({ el, kind: "after", id: +b.dataset.after });
+    });
+    flow.querySelectorAll(".col").forEach(col => {
+      const s = locate(+col.dataset.split); if (!s) return;
+      const bi = +col.dataset.bi, br = s.item.branches[bi]; if (!br) return;
+      const a = col.querySelector(":scope > .arrowstem"), tl = col.querySelector(":scope > .tail");
+      if (a && !(br === src.seq && src.i === 0)) t.push({ el: a, kind: "start", sp: s.item.id, bi });
+      if (tl && br.length && !lastIsOpenSplit(br) && !(br === src.seq && src.i === br.length - 1)) t.push({ el: tl, kind: "end", sp: s.item.id, bi });
+      if (tl && !br.length) t.push({ el: tl, kind: "end", sp: s.item.id, bi });
+    });
+    return t;
+  }
+  const targetY = (t, r) => t.kind === "end" ? r.top + Math.min(r.height, 36) / 2 : r.top + r.height / 2;
+  function pickTarget(x, y) {
+    let best = null, bestD = 150;
+    for (const t of dropTargets()) {
+      const r = t.el.getBoundingClientRect(); if (!r.width && !r.height) continue;
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0, dy = Math.abs(y - targetY(t, r));
+      const d = Math.hypot(dx * 1.5, dy);
+      if (d < bestD) { bestD = d; best = { t, r }; }
+    }
+    drag.target = best && best.t;
+    if (!best) { dropMark.hidden = true; return; }
+    const w = Math.min(best.r.width - 8, 320), cx = best.r.left + best.r.width / 2;
+    Object.assign(dropMark.style, { left: (cx - w / 2) + "px", top: (targetY(best.t, best.r) - 2) + "px", width: w + "px" });
+    dropMark.hidden = false;
+  }
+  function dragLoop() {
+    if (!drag || !drag.started) return;
+    const { x, y } = drag, edge = 70;
+    let moved = false;
+    if (y < edge) { window.scrollBy(0, -Math.ceil((edge - y) / 4)); moved = true; }
+    else if (y > innerHeight - edge) { window.scrollBy(0, Math.ceil((y - innerHeight + edge) / 4)); moved = true; }
+    const fr = flow.getBoundingClientRect();
+    if (flow.scrollWidth > flow.clientWidth) {
+      if (x < fr.left + 40) { flow.scrollLeft -= 12; moved = true; }
+      else if (x > fr.right - 40) { flow.scrollLeft += 12; moved = true; }
+    }
+    if (moved) pickTarget(x, y);
+    drag.raf = requestAnimationFrame(dragLoop);
+  }
+  function endDrag() {
+    if (!drag) return;
+    cancelAnimationFrame(drag.raf);
+    if (drag.node) drag.node.classList.remove("dragsrc");
+    document.body.classList.remove("dragging");
+    dropMark.hidden = true; ghost.hidden = true;
+    drag = null;
+  }
+  function doDrop(t, id) {
+    const r = locate(id); if (!r) return;
+    const [item] = r.seq.splice(r.i, 1);
+    let ok = false;
+    if (t.kind === "after") { const a = locate(t.id); if (a) { a.seq.splice(a.i + 1, 0, item); ok = true; } }
+    else { const s = locate(t.sp), br = s && s.item.branches[t.bi]; if (br) { if (t.kind === "start") br.unshift(item); else br.push(item); ok = true; } }
+    if (!ok) { r.seq.splice(r.i, 0, item); return; }
+    lastPush = 0; // each move is its own undo step
+    save(); render();
+    const el = flow.querySelector(`.node[data-id="${id}"]`);
+    if (el) { el.classList.add("justmoved"); setTimeout(() => el.classList.remove("justmoved"), 1200); }
+    toast("Moved. Press Undo or Ctrl+Z to put it back.");
+  }
+  flow.addEventListener("pointerdown", e => {
+    const g = e.target.closest(".grip");
+    if (!g || e.button !== 0 || document.body.classList.contains("readonly")) return;
+    e.preventDefault();
+    const node = g.closest(".node");
+    drag = { id: +node.dataset.id, node, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false, target: null, pointerId: e.pointerId };
+    try { g.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  document.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (!drag.started) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+      drag.src = locate(drag.id);
+      if (!drag.src) { endDrag(); return; }
+      drag.started = true;
+      drag.node.classList.add("dragsrc");
+      document.body.classList.add("dragging");
+      ghost.textContent = drag.src.item.name || "Untitled step";
+      ghost.hidden = false;
+      drag.raf = requestAnimationFrame(dragLoop);
+    }
+    ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
+    pickTarget(e.clientX, e.clientY);
+  });
+  document.addEventListener("pointerup", e => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const t = drag.started && drag.target, id = drag.id;
+    endDrag();
+    if (t) doDrop(t, id);
+  });
+  document.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.pointerId) endDrag(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && drag) endDrag(); });
 
   flow.addEventListener("click", e => {
     const b = e.target.closest("button[data-a]");
